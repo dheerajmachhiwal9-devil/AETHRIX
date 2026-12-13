@@ -1,8 +1,9 @@
 """Centralized configuration for AETHRIX backend using Pydantic Settings."""
 
+import os
 from functools import lru_cache
 from typing import List
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,11 +29,22 @@ class Settings(BaseSettings):
     MAX_LOGIN_ATTEMPTS: int = 5
     LOCKOUT_MINUTES: int = 15
 
-    # MongoDB Atlas (supports both MONGO_URI/DATABASE_NAME and MONGODB_URI/MONGODB_DB_NAME)
+    # MongoDB Atlas (supports both Vercel-generated MONGODB_URI and MONGO_URI)
     MONGODB_URI: str = Field(
         default="mongodb://localhost:27017",
-        validation_alias=AliasChoices("MONGO_URI", "MONGODB_URI"),
+        validation_alias=AliasChoices("MONGODB_URI", "MONGO_URI"),
     )
+
+    @field_validator("MONGODB_URI", mode="before")
+    @classmethod
+    def _prefer_non_empty_mongo_uri(cls, v: str) -> str:
+        val = (v or "").strip()
+        if not val or val == "your_mongodb_atlas_connection_string":
+            for env_key in ("MONGODB_URI", "MONGO_URI"):
+                candidate = (os.environ.get(env_key) or "").strip()
+                if candidate and candidate != "your_mongodb_atlas_connection_string":
+                    return candidate
+        return val or "mongodb://localhost:27017"
     MONGODB_DB_NAME: str = Field(
         default="aethrix",
         validation_alias=AliasChoices("DATABASE_NAME", "MONGODB_DB_NAME"),

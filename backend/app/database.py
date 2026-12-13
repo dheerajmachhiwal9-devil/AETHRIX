@@ -84,7 +84,7 @@ def _get_dev_fallback_db() -> Database:
 
 
 def get_db() -> Database:
-    """Return the active MongoDB database, with safe dev fallback when MongoDB is offline."""
+    """Return active MongoDB database, or built-in ephemeral store when no MONGO_URI is configured."""
     if _db_override is not None:
         return _db_override
 
@@ -92,11 +92,8 @@ def get_db() -> Database:
         return _dev_fallback_db
 
     settings = get_settings()
-    if os.environ.get("VERCEL") and not settings.mongo_configured:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="MONGO_URI is not configured on Vercel. Add your MongoDB Atlas URI in Vercel Environment Variables.",
-        )
+    if not settings.mongo_configured:
+        return _get_dev_fallback_db()
 
     try:
         client = get_mongo_client()
@@ -160,9 +157,10 @@ def check_db_health() -> dict:
     if _db_override is not None:
         return {"connected": True, "mode": "test_override", "tls_enabled": tls_enabled}
     if _dev_fallback_db is not None:
-        return {"connected": True, "mode": "local_dev_fallback (mongomock)", "tls_enabled": False}
-    if os.environ.get("VERCEL") and not settings.mongo_configured:
-        return {"connected": False, "mode": "mongodb", "tls_enabled": tls_enabled, "error": "MONGO_URI_NOT_SET"}
+        return {"connected": True, "mode": "demo_ephemeral (no_mongodb_uri)", "tls_enabled": False}
+    if not settings.mongo_configured:
+        _get_dev_fallback_db()
+        return {"connected": True, "mode": "demo_ephemeral (no_mongodb_uri)", "tls_enabled": False}
     try:
         client = get_mongo_client()
         client.admin.command("ping")
@@ -171,7 +169,7 @@ def check_db_health() -> dict:
         if not settings.is_production and not os.environ.get("VERCEL"):
             try:
                 _get_dev_fallback_db()
-                return {"connected": True, "mode": "local_dev_fallback (mongomock)", "tls_enabled": False}
+                return {"connected": True, "mode": "demo_ephemeral (no_mongodb_uri)", "tls_enabled": False}
             except Exception:
                 pass
         return {
