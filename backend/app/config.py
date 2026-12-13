@@ -73,7 +73,11 @@ class Settings(BaseSettings):
     @property
     def mongo_configured(self) -> bool:
         uri = (self.MONGODB_URI or "").strip()
-        return bool(uri and uri != "your_mongodb_atlas_connection_string")
+        if not uri or uri == "your_mongodb_atlas_connection_string":
+            return False
+        if "localhost:27017" in uri or "127.0.0.1:27017" in uri:
+            return False
+        return True
 
     @property
     def is_production(self) -> bool:

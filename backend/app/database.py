@@ -1,5 +1,6 @@
 """MongoDB Atlas / PyMongo connection, TLS enforcement, NoSQL injection guards, and audit logging."""
 
+import os
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -68,7 +69,13 @@ def _get_dev_fallback_db() -> Database:
     """Return an in-memory mongomock DB for local development when MongoDB is not configured."""
     global _dev_fallback_db
     if _dev_fallback_db is None:
-        import mongomock
+        try:
+            import mongomock
+        except ImportError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Database is not connected. Set MONGO_URI (MongoDB Atlas) in environment variables.",
+            ) from exc
 
         client = mongomock.MongoClient()
         _dev_fallback_db = client[get_settings().MONGODB_DB_NAME]
@@ -85,16 +92,22 @@ def get_db() -> Database:
         return _dev_fallback_db
 
     settings = get_settings()
+    if os.environ.get("VERCEL") and not settings.mongo_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="MONGO_URI is not configured on Vercel. Add your MongoDB Atlas URI in Vercel Environment Variables.",
+        )
+
     try:
         client = get_mongo_client()
         client.admin.command("ping")
         return client[settings.MONGODB_DB_NAME]
     except PyMongoError as exc:
-        if not settings.is_production:
+        if not settings.is_production and not os.environ.get("VERCEL"):
             return _get_dev_fallback_db()
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Database connection unavailable.",
+            detail="Database connection unavailable. Verify MONGO_URI and Atlas Network Access (0.0.0.0/0).",
         ) from exc
 
 
@@ -148,14 +161,19 @@ def check_db_health() -> dict:
         return {"connected": True, "mode": "test_override", "tls_enabled": tls_enabled}
     if _dev_fallback_db is not None:
         return {"connected": True, "mode": "local_dev_fallback (mongomock)", "tls_enabled": False}
+    if os.environ.get("VERCEL") and not settings.mongo_configured:
+        return {"connected": False, "mode": "mongodb", "tls_enabled": tls_enabled, "error": "MONGO_URI_NOT_SET"}
     try:
         client = get_mongo_client()
         client.admin.command("ping")
         return {"connected": True, "mode": "mongodb", "tls_enabled": tls_enabled}
     except Exception as exc:
-        if not settings.is_production:
-            _get_dev_fallback_db()
-            return {"connected": True, "mode": "local_dev_fallback (mongomock)", "tls_enabled": False}
+        if not settings.is_production and not os.environ.get("VERCEL"):
+            try:
+                _get_dev_fallback_db()
+                return {"connected": True, "mode": "local_dev_fallback (mongomock)", "tls_enabled": False}
+            except Exception:
+                pass
         return {
             "connected": False,
             "mode": "mongodb",
