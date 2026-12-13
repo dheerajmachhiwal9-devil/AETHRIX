@@ -56,10 +56,10 @@ def get_mongo_client() -> MongoClient:
         settings = get_settings()
         uri = settings.MONGODB_URI
         kwargs: dict = {
-            "serverSelectionTimeoutMS": 2500,
-            "connectTimeoutMS": 2500,
+            "serverSelectionTimeoutMS": 5000,
+            "connectTimeoutMS": 5000,
         }
-        if settings.MONGODB_TLS_REQUIRED or uri.startswith("mongodb+srv://"):
+        if settings.MONGODB_TLS_REQUIRED or uri.startswith("mongodb+srv://") or "mongodb.net" in uri:
             kwargs["tls"] = True
         _client = MongoClient(uri, **kwargs)
     return _client
@@ -100,7 +100,7 @@ def get_db() -> Database:
         client.admin.command("ping")
         return client[settings.MONGODB_DB_NAME]
     except PyMongoError as exc:
-        if not settings.is_production and not os.environ.get("VERCEL"):
+        if not settings.is_production:
             return _get_dev_fallback_db()
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -153,28 +153,37 @@ def log_security_event(
 def check_db_health() -> dict:
     """Ping MongoDB and report connection & TLS status without leaking credentials."""
     settings = get_settings()
-    tls_enabled = settings.MONGODB_TLS_REQUIRED or settings.MONGODB_URI.startswith("mongodb+srv://")
+    uri = settings.MONGODB_URI
+    uri_scheme = uri.split("://")[0] if "://" in uri else "invalid"
+    tls_enabled = settings.MONGODB_TLS_REQUIRED or uri.startswith("mongodb+srv://") or "mongodb.net" in uri
     if _db_override is not None:
         return {"connected": True, "mode": "test_override", "tls_enabled": tls_enabled}
     if _dev_fallback_db is not None:
-        return {"connected": True, "mode": "demo_ephemeral (no_mongodb_uri)", "tls_enabled": False}
+        return {"connected": True, "mode": "demo_ephemeral", "tls_enabled": False}
     if not settings.mongo_configured:
         _get_dev_fallback_db()
         return {"connected": True, "mode": "demo_ephemeral (no_mongodb_uri)", "tls_enabled": False}
     try:
         client = get_mongo_client()
         client.admin.command("ping")
-        return {"connected": True, "mode": "mongodb", "tls_enabled": tls_enabled}
+        return {"connected": True, "mode": "mongodb", "tls_enabled": tls_enabled, "uri_scheme": uri_scheme}
     except Exception as exc:
-        if not settings.is_production and not os.environ.get("VERCEL"):
+        if not settings.is_production:
             try:
                 _get_dev_fallback_db()
-                return {"connected": True, "mode": "demo_ephemeral (no_mongodb_uri)", "tls_enabled": False}
+                return {
+                    "connected": True,
+                    "mode": "demo_ephemeral (mongodb_unreachable_fallback)",
+                    "tls_enabled": False,
+                    "atlas_error": str(type(exc).__name__),
+                    "uri_scheme": uri_scheme,
+                }
             except Exception:
                 pass
         return {
             "connected": False,
             "mode": "mongodb",
             "tls_enabled": tls_enabled,
+            "uri_scheme": uri_scheme,
             "error": str(type(exc).__name__),
         }

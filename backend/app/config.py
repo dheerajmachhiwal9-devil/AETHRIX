@@ -38,10 +38,10 @@ class Settings(BaseSettings):
     @field_validator("MONGODB_URI", mode="before")
     @classmethod
     def _prefer_non_empty_mongo_uri(cls, v: str) -> str:
-        val = (v or "").strip()
+        val = (v or "").strip().strip('"').strip("'")
         if not val or val == "your_mongodb_atlas_connection_string":
             for env_key in ("MONGODB_URI", "MONGO_URI"):
-                candidate = (os.environ.get(env_key) or "").strip()
+                candidate = (os.environ.get(env_key) or "").strip().strip('"').strip("'")
                 if candidate and candidate != "your_mongodb_atlas_connection_string":
                     return candidate
         return val or "mongodb://localhost:27017"
