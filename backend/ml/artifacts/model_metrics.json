@@ -1,0 +1,18 @@
+{
+  "dataset": "sample_urls.csv (demonstration labeled URLs)",
+  "train_samples": 30,
+  "test_samples": 10,
+  "precision": 1.0,
+  "recall": 0.4,
+  "f1_score": 0.5714,
+  "confusion_matrix": [
+    [
+      5,
+      0
+    ],
+    [
+      3,
+      2
+    ]
+  ]
+}
