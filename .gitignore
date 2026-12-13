@@ -25,9 +25,8 @@ frontend/dist/
 frontend/.vite/
 npm-debug.log*
 
-# Trained ML artifacts (re-generable) & temporary uploads
+# Temporary uploads
 backend/uploads/
-backend/ml/artifacts/*.joblib
 *.tmp
 
 # OS / IDE

@@ -145,7 +145,7 @@ def validate_and_normalize_url(raw_url: str) -> Tuple[str, str, List[str]]:
             addr_info = socket.getaddrinfo(hostname, None)
             resolved_ips = set()
             for item in addr_info:
-                ip_str = item[4][0]
+                ip_str = str(item[4][0]).split("%")[0]
                 resolved_ips.add(ip_str)
                 if ip_str in CLOUD_METADATA_IPS:
                     raise ValueError("Resolved IP points to a cloud metadata endpoint (blocked by SSRF policy).")
@@ -156,7 +156,7 @@ def validate_and_normalize_url(raw_url: str) -> Tuple[str, str, List[str]]:
                     )
             if len(resolved_ips) > 1:
                 ssrf_notes.append("Multiple DNS A/AAAA records observed; passive analysis used to avoid DNS rebinding.")
-        except socket.gaierror:
+        except (socket.gaierror, OSError, UnicodeError):
             ssrf_notes.append("Hostname could not be resolved via DNS; static analysis performed without network fetch.")
 
     normalized = parsed.geturl()
